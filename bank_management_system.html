@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bank Management System</title>
+<style>
+:root{--bg:#181a22;--panel:#282c3c;--field:#232530;--line:#3a3f55;--text:#eef0f6;--muted:#a3a8bb;--accent:#00b4b4;--accent-hi:#00d2d2;--danger:#e05555;--ok:#6fe08a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "Segoe UI",Tahoma,sans-serif}
+header{padding:20px 28px;border-bottom:2px solid var(--accent);background:var(--panel)}
+h1{margin:0;font-size:1.6rem;letter-spacing:.2px}
+.layout{display:grid;grid-template-columns:260px 1fr;gap:24px;max-width:1200px;margin:24px auto;padding:0 20px}
+nav{display:flex;flex-direction:column;gap:10px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
+nav button{text-align:left}
+button{font:inherit;color:#fff;background:var(--accent);border:0;border-radius:6px;padding:10px 14px;cursor:pointer}
+button:hover{background:var(--accent-hi)}
+button.active{outline:2px solid #fff;outline-offset:2px}
+button.danger{background:var(--danger)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:2px}
+main{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:24px;min-height:420px}
+h2{margin:0 0 18px;font-size:1.3rem}
+.form{display:grid;gap:14px;max-width:480px}
+label{display:grid;gap:6px;color:var(--muted);font-size:.95rem}
+input,select{font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:6px;padding:9px 10px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+#msg{margin-top:16px;min-height:1.5em;font-weight:600}
+#msg.ok{color:var(--ok)}#msg.err{color:#ff8a8a}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right}
+.note{color:var(--muted)}
+footer{max-width:1200px;margin:0 auto 24px;padding:0 20px;color:var(--muted);font-size:.85rem}
+@media(max-width:760px){.layout{grid-template-columns:1fr}nav{flex-direction:row;flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header><h1>Bank Management System</h1></header>
+<div class="layout">
+  <nav id="nav" aria-label="Main menu"></nav>
+  <main><div id="view"></div><div id="msg" role="status"></div></main>
+</div>
+<footer>Accounts are saved in this browser (localStorage), so they are still here when you reopen the page.</footer>
+
+<script>
+const KEY = 'bank_accounts';
+let accounts = [];
+try { accounts = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { accounts = []; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(accounts)); } catch (e) {} };
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = n => Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const find = id => accounts.find(a => a.no === id.trim().toUpperCase());
+const validEmail = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
+const msg = (t, ok) => { const m = $('#msg'); m.textContent = t; m.className = ok ? 'ok' : 'err'; };
+const f = (id, label, type, extra = '') => `<label>${label}<input id="${id}" type="${type}" ${extra}></label>`;
+
+function table(list) {
+  return `<div class="wrap"><table><thead><tr><th>Account</th><th>Name</th><th>Type</th><th>Phone</th><th>Email</th><th>Address</th><th class="num">Balance</th></tr></thead><tbody>${
+    list.map(a => `<tr><td>${esc(a.no)}</td><td>${esc(a.name)}</td><td>${esc(a.type)}</td><td>${esc(a.phone)}</td><td>${esc(a.email)}</td><td>${esc(a.addr)}</td><td class="num">${fmt(a.bal)}</td></tr>`).join('')
+  }</tbody></table></div>`;
+}
+
+const views = {
+  create: ['Create New Account', () => `<div class="form">
+    ${f('name', 'Full name', 'text')}${f('addr', 'Address', 'text')}
+    ${f('phone', 'Phone (10 digits)', 'text', 'inputmode="numeric" maxlength="10"')}
+    ${f('email', 'Email', 'email')}
+    <label>Account type<select id="type"><option>Savings</option><option>Current</option></select></label>
+    ${f('bal', 'Initial balance', 'number', 'min="0" step="0.01"')}
+    <div class="row"><button onclick="createAcc()">Create account</button></div></div>`],
+  display: ['All Accounts', () => accounts.length ? table(accounts) : '<p class="note">No accounts yet. Use Create New Account to add one.</p>'],
+  update: ['Update Account', () => `<div class="form">
+    ${f('uid', 'Account number (e.g. ACC1001)', 'text')}
+    <p class="note">Fill only the fields you want to change.</p>
+    ${f('uaddr', 'New address', 'text')}${f('uphone', 'New phone (10 digits)', 'text', 'inputmode="numeric" maxlength="10"')}${f('uemail', 'New email', 'email')}
+    <div class="row"><button onclick="updateAcc()">Save changes</button></div></div>`],
+  delete: ['Delete Account', () => `<div class="form">
+    ${f('did', 'Account number (e.g. ACC1001)', 'text')}
+    <div class="row"><button class="danger" onclick="deleteAcc()">Delete account</button></div></div>`],
+  deposit: ['Deposit Money', () => `<div class="form">
+    ${f('mid', 'Account number (e.g. ACC1001)', 'text')}${f('amt', 'Amount', 'number', 'min="0" step="0.01"')}
+    <div class="row"><button onclick="money('d')">Deposit</button></div></div>`],
+  withdraw: ['Withdraw Money', () => `<div class="form">
+    ${f('mid', 'Account number (e.g. ACC1001)', 'text')}${f('amt', 'Amount', 'number', 'min="0" step="0.01"')}
+    <div class="row"><button onclick="money('w')">Withdraw</button></div></div>`],
+  search: ['Search Account', () => `<div class="form">
+    ${f('q', 'Account number or name', 'text')}
+    <div class="row"><button onclick="searchAcc()">Search</button></div></div><div id="results" style="margin-top:20px"></div>`]
+};
+const labels = {create: 'Create New Account', display: 'Display All Accounts', update: 'Update Account', delete: 'Delete Account', deposit: 'Deposit Money', withdraw: 'Withdraw Money', search: 'Search Account'};
+
+function show(key) {
+  const [title, render] = views[key];
+  $('#view').innerHTML = `<h2>${title}</h2>${render()}`;
+  $('#msg').textContent = '';
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.key === key));
+}
+
+function createAcc() {
+  const v = id => $('#' + id).value.trim();
+  const name = v('name'), addr = v('addr'), phone = v('phone'), email = v('email'), type = v('type'), bal = v('bal');
+  if (!name || !addr || !phone || !email || bal === '') return msg('All fields are required.');
+  if (!/^[A-Za-z ]+$/.test(name)) return msg('Name can only contain letters and spaces.');
+  if (!/^\d{10}$/.test(phone)) return msg('Phone must be exactly 10 digits.');
+  if (!validEmail(email)) return msg('Enter a valid email address.');
+  const b = parseFloat(bal);
+  if (isNaN(b) || b < 0) return msg('Balance cannot be negative.');
+  const next = accounts.reduce((m, a) => Math.max(m, parseInt(a.no.slice(3))), 1000) + 1;
+  accounts.push({no: 'ACC' + next, name: name.toUpperCase(), addr, phone, email, type: type.toUpperCase(), bal: b});
+  save();
+  show('create');
+  msg('Account ACC' + next + ' created.', true);
+}
+
+function updateAcc() {
+  const a = find($('#uid').value);
+  if (!a) return msg('Account not found.');
+  const addr = $('#uaddr').value.trim(), phone = $('#uphone').value.trim(), email = $('#uemail').value.trim();
+  if (!addr && !phone && !email) return msg('Enter at least one field to change.');
+  if (phone && !/^\d{10}$/.test(phone)) return msg('Phone must be exactly 10 digits.');
+  if (email && !validEmail(email)) return msg('Enter a valid email address.');
+  if (addr) a.addr = addr;
+  if (phone) a.phone = phone;
+  if (email) a.email = email;
+  save();
+  msg('Account ' + a.no + ' updated.', true);
+}
+
+function deleteAcc() {
+  const a = find($('#did').value);
+  if (!a) return msg('Account not found.');
+  if (!confirm('Delete account ' + a.no + ' (' + a.name + ')?')) return;
+  accounts = accounts.filter(x => x !== a);
+  save();
+  msg('Account ' + a.no + ' deleted.', true);
+}
+
+function money(kind) {
+  const a = find($('#mid').value);
+  if (!a) return msg('Account not found.');
+  const amt = parseFloat($('#amt').value);
+  if (isNaN(amt) || amt <= 0) return msg('Enter an amount greater than 0.');
+  if (kind === 'w' && amt > a.bal) return msg('Insufficient balance. Available: ' + fmt(a.bal));
+  a.bal += kind === 'd' ? amt : -amt;
+  save();
+  msg((kind === 'd' ? 'Deposited. ' : 'Withdrawn. ') + 'New balance: ' + fmt(a.bal), true);
+}
+
+function searchAcc() {
+  const q = $('#q').value.trim().toUpperCase();
+  const r = q ? accounts.filter(a => a.no.includes(q) || a.name.includes(q)) : [];
+  $('#results').innerHTML = r.length ? table(r) : '<p class="note">No matching accounts.</p>';
+}
+
+$('#nav').innerHTML = Object.keys(labels).map(k => `<button data-key="${k}" onclick="show('${k}')">${labels[k]}</button>`).join('');
+show('create');
+</script>
+</body>
+</html>
